@@ -13,7 +13,7 @@ jobs:
       - uses: actions/setup-python@v5
         with: {python-version: '3.12'}
       - run: pip install numpy pillow netCDF4
-      - run: python tools/goes_test.py out 2>&1 | tee log.txt
+      - run: python -u tools/goes_test.py out 2>&1 | tee log.txt
       - if: always()
         run: |
           mkdir -p out && mv log.txt out/ || true

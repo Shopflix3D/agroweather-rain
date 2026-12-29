@@ -27,11 +27,16 @@ first = {}
 glat = np.linspace(BOX[1], BOX[0], N)[:, None] * np.ones((1, N)); glon = np.linspace(BOX[2], BOX[3], N)[None, :] * np.ones((N, 1))
 
 def rc(lat, lon, flip=False):
-    i = np.rint((70 - np.asarray(lat, 'f8')) / .02).astype(int); j = np.rint((np.asarray(lon, 'f8') + 180) / .02).astype(int) % 18000
+    i = np.rint((70 - np.asarray(lat, 'f8')) / .02).astype(int); j = np.rint((np.asarray(lon, 'f8') + 180) / .02).astype(int) % 18000 - 3000
     return (6500 - i if flip else i), j
 FLIP = False
+I0 = (0, 6501)
 def read(key):
-    ds = netCDF4.Dataset('m', memory=get(B + key)); return np.ma.filled(ds['RRQPE'][:].astype('f4'), np.nan), np.array(ds['DQF'][:]), ds['RRQPE'].units
+    ds = netCDF4.Dataset('m', memory=get(B + key)); v = ds['RRQPE']; v.set_auto_maskandscale(False)
+    r = v[I0[0]:I0[1], 3000:9000]; fv = getattr(v, '_FillValue', None); sc = float(getattr(v, 'scale_factor', 1)); of = float(getattr(v, 'add_offset', 0)); u = v.units
+    f = np.full((6501, 6000), np.nan, 'f4'); p = r.astype('f4') * sc + of
+    if fv is not None: p[r == fv] = np.nan
+    p[p < 0] = np.nan; f[I0[0]:I0[1]] = p; ds.close(); return f, None, u
 
 def one(k):
     key, mod, size = k; f, q, u = read(key)
@@ -55,8 +60,8 @@ g = netCDF4.Dataset('m', memory=get(B + gk)); gr = np.ma.filled(g['RRQPE'][:].as
 ok = np.isfinite(gr) & (np.abs(la) < 40) & (lo > -100) & (lo < -40); fb = read(kb)[0]; cor = []
 for fl in (False, True):
     z = fb[rc(la[ok], lo[ok], fl)]; m = np.isfinite(z); cor.append(np.corrcoef(z[m], gr[ok][m])[0, 1])
-FLIP = bool(cor[1] > cor[0]); print('correlacao GOES-19 x BLEND (normal, invertida):', cor)
-with cf.ThreadPoolExecutor(4) as ex:
+del gr, la, lo, ok, fb, g; FLIP = bool(cor[1] > cor[0]); I0 = (800, 1800) if FLIP else (4700, 5700); print('correlacao GOES-19 x BLEND (normal, invertida):', cor)
+with cf.ThreadPoolExecutor(3) as ex:
     for f in [ex.submit(one, k) for k in ks]:
         try: res.append(f.result())
         except Exception as e: errs.append(repr(e))
