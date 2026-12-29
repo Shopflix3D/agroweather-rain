@@ -61,7 +61,7 @@ ok = np.isfinite(gr) & (np.abs(la) < 40) & (lo > -100) & (lo < -40); fb = read(k
 for fl in (False, True):
     z = fb[rc(la[ok], lo[ok], fl)]; m = np.isfinite(z); cor.append(np.corrcoef(z[m], gr[ok][m])[0, 1])
 del gr, la, lo, ok, fb, g; FLIP = bool(cor[1] > cor[0]); I0 = (800, 1800) if FLIP else (4700, 5700); print('correlacao GOES-19 x BLEND (normal, invertida):', cor)
-with cf.ThreadPoolExecutor(3) as ex:
+with cf.ProcessPoolExecutor(4, mp_context=__import__('multiprocessing').get_context('fork')) as ex:
     for f in [ex.submit(one, k) for k in ks]:
         try: res.append(f.result())
         except Exception as e: errs.append(repr(e))
