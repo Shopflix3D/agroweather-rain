@@ -1,0 +1,23 @@
+name: GOES rain test
+on:
+  push:
+    branches: [goes-test]
+permissions:
+  contents: write
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install numpy pillow netCDF4
+      - run: python tools/goes_test.py out 2>&1 | tee log.txt
+      - if: always()
+        run: |
+          mkdir -p out && mv log.txt out/ || true
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout --orphan goes-test-results && git rm -rfq --cached . && git add -f out
+          git commit -qm "GOES test results" && git push -f origin goes-test-results
