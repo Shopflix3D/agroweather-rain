@@ -3,7 +3,7 @@
 
 Fonte: NOAA GFS 0,25° (domínio público, EUA), bucket aberto
 noaa-gfs-bdp-pds na AWS. Variável: PRATE (taxa de precipitação à superfície).
-Saída: site/manifest.json + site/<ciclo>/fXXX.png (RGBA, 1024x1024, EPSG:3857).
+Saída: site/manifest.json + site/<ciclo>/fXXX.png (RGBA, 1536x1536, EPSG:3857).
 
 Uso:  python tools/build_rain_frames.py --out site
       python tools/build_rain_frames.py --out site --demo   (dados sintéticos)
@@ -23,7 +23,7 @@ from PIL import Image
 
 BASE = "https://noaa-gfs-bdp-pds.s3.amazonaws.com"
 STEPS = list(range(3, 73, 3))          # +3 h ... +72 h, de 3 em 3 horas
-SIZE = 1024                            # px (quadrado, Web Mercator)
+SIZE = 1536                            # px (quadrado, Web Mercator; ~0,23 graus/px no equador, perto da grade nativa de 0,25 graus)
 MAX_LAT = 85.0511287798                # limite do Web Mercator
 
 # (mm/h, R, G, B, alfa) — mesma escala da legenda do app.
@@ -126,27 +126,21 @@ def mercator_axes():
 
 
 def resample(rate, lat1, lon1):
-    """Interpolação bilinear da grade regular para a grade Web Mercator."""
+    """Interpolação bicúbica (em raiz da taxa, para reduzir artefatos) da grade
+    regular para a grade Web Mercator. Bem mais suave que a bilinear."""
+    from scipy.ndimage import map_coordinates
     lat, lon = mercator_axes()
     dlat = abs(lat1[0] - lat1[1])
     dlon = abs(lon1[1] - lon1[0])
-    fi = (lat1[0] - lat) / dlat
-    fi = np.clip(fi, 0, len(lat1) - 1)
+    fi = np.clip((lat1[0] - lat) / dlat, 0, len(lat1) - 1)
     fj = ((lon - lon1[0]) % 360.0) / dlon
-    i0 = np.floor(fi).astype(int)
-    i1 = np.minimum(i0 + 1, len(lat1) - 1)
-    wi = (fi - i0)[:, None]
-    n = len(lon1)
-    j0 = np.floor(fj).astype(int) % n
-    j1 = (j0 + 1) % n
-    wj = (fj - np.floor(fj))[None, :]
-    a = rate[np.ix_(i0, j0)]
-    b = rate[np.ix_(i0, j1)]
-    c = rate[np.ix_(i1, j0)]
-    d = rate[np.ix_(i1, j1)]
-    top = a * (1 - wj) + b * wj
-    bot = c * (1 - wj) + d * wj
-    return np.clip(top * (1 - wi) + bot * wi, 0, None)
+    pad = 4
+    base = np.sqrt(np.clip(rate, 0, None)).astype("float32")
+    base = np.pad(base, ((pad, pad), (0, 0)), mode="edge")
+    base = np.pad(base, ((0, 0), (pad, pad)), mode="wrap")
+    ii, jj = np.meshgrid(fi + pad, fj + pad, indexing="ij")
+    out = map_coordinates(base, [ii, jj], order=3, mode="nearest", prefilter=True)
+    return np.clip(out, 0, None) ** 2
 
 
 def colorize(rate):
@@ -154,13 +148,14 @@ def colorize(rate):
     xs = [math.log10(a[0]) for a in ANCHORS]
     chans = [np.interp(x, xs, [a[k] for a in ANCHORS]) for k in (1, 2, 3, 4)]
     rgba = np.stack(chans, axis=-1).round().astype("uint8")
-    rgba[..., 3] = np.where(rate < 0.05, 0, rgba[..., 3])
+    ramp = np.clip((rate - 0.03) / 0.04, 0, 1)  # borda suave, sem corte seco
+    rgba[..., 3] = (rgba[..., 3] * ramp).round().astype("uint8")
     return rgba
 
 
 def save_png(rgba, path):
     img = Image.fromarray(rgba, "RGBA")
-    img = img.quantize(colors=96, method=Image.Quantize.FASTOCTREE)
+    img = img.quantize(colors=256, method=Image.Quantize.FASTOCTREE)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     img.save(path, optimize=True)
 

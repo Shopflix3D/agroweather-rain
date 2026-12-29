@@ -34,7 +34,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Install dependencies
-        run: python -m pip install --upgrade pip numpy pillow pygrib
+        run: python -m pip install --upgrade pip numpy scipy pillow pygrib
       - name: Build frames
         run: python tools/build_rain_frames.py --out site
       - uses: actions/upload-pages-artifact@v3
