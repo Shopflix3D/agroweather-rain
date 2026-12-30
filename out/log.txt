@@ -1,0 +1,3 @@
+agora 2026-12-30 12:23:06.295135 mais nova completa 202612301200 atraso min 23
+blocos lidos z2 64
+Nova Palma agora mm/h 0.0
